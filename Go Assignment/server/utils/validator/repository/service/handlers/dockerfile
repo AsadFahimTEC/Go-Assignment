@@ -1,0 +1,76 @@
+# -----------------------------
+# Stage 1: Build
+# -----------------------------
+FROM golang:1.24-alpine AS builder
+
+WORKDIR /app
+
+# Install git
+RUN apk add --no-cache git
+
+# Copy dependency files
+COPY go.mod .
+COPY go.sum .
+
+# Download dependencies
+RUN go mod download
+
+# Copy source code
+COPY . .
+
+# Build application
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -o spotsync ./cmd/server
+
+# -----------------------------
+# Stage 2: Production
+# -----------------------------
+FROM alpine:latest
+
+WORKDIR /app
+
+# Install certificates
+RUN apk --no-cache add ca-certificates
+
+# Copy binary
+COPY --from=builder /app/spotsync .
+
+# Copy environment file
+COPY .env .
+
+# Expose port
+EXPOSE 8080
+
+# Run application
+CMD ["./spotsync"]
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+
+COPY . .
+
+EXPOSE 5000
+
+CMD ["npm", "run", "start"]
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+
+COPY . .
+
+RUN npm run build
+
+# serve build using a lightweight server
+RUN npm install -g serve
+
+EXPOSE 3000
+
+CMD ["serve", "-s", "dist"]
